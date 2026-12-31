@@ -2,16 +2,18 @@
 imaprtusd dd downlaoder — Python Desktop Companion (EXE-ready).
 
 Inspired by paljsingh/impartus-downloader (GPL-3.0).
-Supports:
-- Double-click Desktop GUI (Tkinter — built into Python, compiles cleanly to Windows .exe)
-- CLI mode for automation or resuming interrupted segment downloads
-- 1080p Full HD compact MP4 output (H.265/HEVC CRF 27, H.264 CRF 26, or MKV stream copy)
-- Checkpoint-traced resumable HLS segment downloads with AES-128 RFC 8216 IV support
+Features:
+- Easy double-click Desktop GUI (Tkinter — built into Python, compiles cleanly to Windows .exe)
+- Saved preferences (~/.imaprtusd_downloader/config.json) — never stores passwords/tokens
+- One-click "Resume Existing Folder" button to trace & finish half-failed downloads from checkpoint.json
+- 1080p Full HD compact MP4 output (H.265/HEVC CRF 27 default, H.264 CRF 26, or MKV stream copy)
+- CLI mode for automation
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 from pathlib import Path
 import sys
 import threading
@@ -21,6 +23,34 @@ from typing import Dict, Optional
 
 from downloader import download_hls_resumable, safe_slug
 from encoder import build_ffmpeg_args, encode_lecture, find_ffmpeg
+
+CONFIG_PATH = Path.home() / ".imaprtusd_downloader" / "config.json"
+
+
+def load_user_config() -> Dict:
+    try:
+        if CONFIG_PATH.exists():
+            data = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return data
+    except Exception:
+        pass
+    return {}
+
+
+def save_user_config(data: Dict) -> None:
+    """Persist safe non-secret preferences only (never saves tokens/passwords)."""
+    try:
+        CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
+        safe = {
+            "output_dir": data.get("output_dir", ""),
+            "referer": data.get("referer", ""),
+            "quality": int(data.get("quality", 1080)),
+            "format": str(data.get("format", "mp4-hevc")),
+        }
+        CONFIG_PATH.write_text(json.dumps(safe, indent=2), encoding="utf-8")
+    except Exception:
+        pass
 
 
 def run_cli(args: argparse.Namespace) -> int:
@@ -88,35 +118,48 @@ class DesktopApp:
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
         self.root.title("imaprtusd dd downlaoder — 1080p Compact MP4")
-        self.root.geometry("680x540")
-        self.root.minsize(600, 480)
+        self.root.geometry("720x580")
+        self.root.minsize(640, 500)
         self._cancel_flag = False
+
+        cfg = load_user_config()
+        default_dir = cfg.get("output_dir") or str(Path.home() / "Downloads" / "imaprtusd_lectures")
 
         self.url_var = tk.StringVar()
         self.board_url_var = tk.StringVar()
         self.name_var = tk.StringVar(value="lecture_01")
-        self.dir_var = tk.StringVar(value=str(Path.home() / "Downloads" / "imaprtusd_lectures"))
-        self.referer_var = tk.StringVar()
+        self.dir_var = tk.StringVar(value=default_dir)
+        self.referer_var = tk.StringVar(value=cfg.get("referer", ""))
         self.token_var = tk.StringVar()
-        self.quality_var = tk.IntVar(value=1080)
-        self.format_var = tk.StringVar(value="mp4-hevc")
-        self.status_var = tk.StringVar(value="Ready — paste an authorized .m3u8 URL to download or resume.")
+        self.quality_var = tk.IntVar(value=int(cfg.get("quality", 1080)))
+        self.format_var = tk.StringVar(value=str(cfg.get("format", "mp4-hevc")))
+        self.status_var = tk.StringVar(
+            value="Ready — paste an authorized .m3u8 URL, or click 'Resume Existing Folder' to continue a stopped download."
+        )
         self.progress_var = tk.DoubleVar(value=0.0)
 
         self._build_ui()
 
     def _build_ui(self) -> None:
-        pad = {"padx": 12, "pady": 5}
         frame = ttk.Frame(self.root, padding=14)
         frame.pack(fill="both", expand=True)
 
-        ttk.Label(frame, text="imaprtusd dd downlaoder", font=("Segoe UI", 15, "bold")).pack(anchor="w")
-        ffmpeg_note = "FFmpeg detected" if find_ffmpeg() else "FFmpeg not found in PATH (needed to encode .mp4)"
+        header = ttk.Frame(frame)
+        header.pack(fill="x", pady=(0, 8))
+        title_box = ttk.Frame(header)
+        title_box.pack(side="left", fill="x", expand=True)
+        ttk.Label(title_box, text="imaprtusd dd downlaoder", font=("Segoe UI", 15, "bold")).pack(anchor="w")
+
+        has_ffmpeg = find_ffmpeg() is not None
+        ffmpeg_note = "FFmpeg ready" if has_ffmpeg else "FFmpeg not found (required for .mp4 compression)"
         ttk.Label(
-            frame,
-            text=f"Resumable HLS lecture downloader · Default 1080p compact MP4 · {ffmpeg_note}",
-            foreground="#475569",
-        ).pack(anchor="w", pady=(0, 10))
+            title_box,
+            text=f"Easy resumable HLS downloader · Default 1080p compact MP4 · {ffmpeg_note}",
+            foreground="#0D9488" if has_ffmpeg else "#B45309",
+        ).pack(anchor="w")
+
+        if not has_ffmpeg:
+            ttk.Button(header, text="How to Setup FFmpeg", command=self._show_ffmpeg_help).pack(side="right", padx=(8, 0))
 
         grid = ttk.Frame(frame)
         grid.pack(fill="x")
@@ -130,7 +173,7 @@ class DesktopApp:
         row(1, "Primary .m3u8 URL:", self.url_var)
         row(2, "Board .m3u8 (optional):", self.board_url_var)
         row(3, "Referer Header (opt):", self.referer_var)
-        row(4, "Auth Token (opt):", self.token_var, show="*")
+        row(4, "Auth Token (session only):", self.token_var, show="*")
 
         dir_row = ttk.Frame(grid)
         dir_row.grid(row=5, column=1, sticky="ew", pady=4)
@@ -159,20 +202,65 @@ class DesktopApp:
         btns.pack(fill="x", pady=4)
         self.start_btn = ttk.Button(btns, text="Download / Resume", command=self._start_download)
         self.start_btn.pack(side="left")
+        self.resume_btn = ttk.Button(btns, text="Resume Existing Folder", command=self._pick_resume_folder)
+        self.resume_btn.pack(side="left", padx=8)
         self.pause_btn = ttk.Button(btns, text="Pause & Save Checkpoint", command=self._pause, state="disabled")
-        self.pause_btn.pack(side="left", padx=8)
+        self.pause_btn.pack(side="left")
 
         ttk.Progressbar(frame, variable=self.progress_var, maximum=100).pack(fill="x", pady=(12, 4))
-        ttk.Label(frame, textvariable=self.status_var, wraplength=630).pack(anchor="w")
+        ttk.Label(frame, textvariable=self.status_var, wraplength=680).pack(anchor="w")
 
-        self.log_box = tk.Text(frame, height=9, state="disabled", wrap="word", font=("Consolas", 9))
+        self.log_box = tk.Text(frame, height=10, state="disabled", wrap="word", font=("Consolas", 9))
         self.log_box.pack(fill="both", expand=True, pady=(8, 0))
-        _ = pad
+
+    def _show_ffmpeg_help(self) -> None:
+        messagebox.showinfo(
+            "Install FFmpeg (One-Time Setup)",
+            "FFmpeg compresses downloaded HLS chunks into small, crisp 1080p .mp4 files.\n\n"
+            "Windows (recommended): Run setup_ffmpeg.bat or execute:\n"
+            "  winget install Gyan.FFmpeg\n\n"
+            "macOS:\n"
+            "  brew install ffmpeg\n\n"
+            "Ubuntu / Debian:\n"
+            "  sudo apt install ffmpeg\n\n"
+            "After installing, close and reopen this app.",
+        )
 
     def _pick_dir(self) -> None:
         chosen = filedialog.askdirectory(initialdir=self.dir_var.get())
         if chosen:
             self.dir_var.set(chosen)
+
+    def _pick_resume_folder(self) -> None:
+        chosen = filedialog.askdirectory(initialdir=self.dir_var.get(), title="Select partial download folder")
+        if not chosen:
+            return
+        folder = Path(chosen)
+        cp_path = folder / "checkpoint.json"
+        if not cp_path.exists():
+            messagebox.showwarning(
+                "No Checkpoint Found",
+                f"No checkpoint.json was found in:\n{folder}\n\n"
+                "Select the lecture subfolder created during an earlier download.",
+            )
+            return
+        try:
+            cp = json.loads(cp_path.read_text(encoding="utf-8"))
+        except Exception as exc:
+            messagebox.showerror("Checkpoint Error", f"Could not read checkpoint.json:\n{exc}")
+            return
+
+        playlist_url = cp.get("playlist_url", "")
+        done_count = len(cp.get("completed_segments", []))
+        total_count = cp.get("total_segments", 0)
+        if playlist_url:
+            self.url_var.set(playlist_url)
+        self.name_var.set(folder.name)
+        self.dir_var.set(str(folder.parent))
+        self.status_var.set(
+            f"Loaded checkpoint: {done_count}/{total_count} segments already saved. Click 'Download / Resume' to finish."
+        )
+        self._append_log(f"Loaded checkpoint from {cp_path} ({done_count}/{total_count} complete).")
 
     def _append_log(self, line: str) -> None:
         def update() -> None:
@@ -193,8 +281,18 @@ class DesktopApp:
             messagebox.showwarning("Invalid URL", "Please enter a valid http:// or https:// .m3u8 playlist URL.")
             return
 
+        save_user_config(
+            {
+                "output_dir": self.dir_var.get().strip(),
+                "referer": self.referer_var.get().strip(),
+                "quality": int(self.quality_var.get()),
+                "format": self.format_var.get(),
+            }
+        )
+
         self._cancel_flag = False
         self.start_btn.configure(state="disabled")
+        self.resume_btn.configure(state="disabled")
         self.pause_btn.configure(state="normal")
         self.progress_var.set(0)
 
@@ -216,7 +314,7 @@ class DesktopApp:
 
         def progress(done: int, total: int, msg: str) -> None:
             pct = (done / max(1, total)) * 100.0
-            self.root.after(0, lambda: (self.progress_var.set(pct), self.status_var.set(msg)))
+            self.root.after(0, lambda p=pct, m=msg: (self.progress_var.set(p), self.status_var.set(m)))
             self._append_log(msg)
 
         try:
@@ -244,24 +342,32 @@ class DesktopApp:
                 )
 
             if find_ffmpeg():
-                self.root.after(0, lambda: self.status_var.set(f"Encoding {quality}p {ext.upper()} ({fmt})..."))
+                self.root.after(0, lambda q=quality, e=ext.upper(), f=fmt: self.status_var.set(f"Encoding {q}p {e} ({f})..."))
                 self._append_log(f"Running FFmpeg -> {out_file}")
                 encode_lecture(local_m3u8, out_file, fmt, quality, board_m3u8)
-                self.root.after(0, lambda: self.status_var.set(f"Done! Saved: {out_file}"))
+                self.root.after(0, lambda o=out_file: self.status_var.set(f"Done! Saved: {o}"))
                 self._append_log(f"SUCCESS: {out_file}")
             else:
-                self.root.after(0, lambda: self.status_var.set(f"Segments saved! Install FFmpeg to encode {out_file.name}"))
-                self._append_log("Segments ready at local_playlist.m3u8 (FFmpeg not found in PATH).")
+                self.root.after(
+                    0, lambda n=out_file.name: self.status_var.set(f"Segments saved! Install FFmpeg to encode {n}")
+                )
+                self._append_log("Segments ready at local_playlist.m3u8 (install FFmpeg to finish encoding).")
         except InterruptedError as exc:
-            self.root.after(0, lambda: self.status_var.set(str(exc)))
-            self._append_log(str(exc))
+            err_msg = str(exc)
+            self.root.after(0, lambda m=err_msg: self.status_var.set(m))
+            self._append_log(err_msg)
         except Exception as exc:
-            self.root.after(0, lambda: self.status_var.set(f"Error: {exc}"))
-            self._append_log(f"ERROR: {exc}")
+            err_msg = str(exc)
+            self.root.after(0, lambda m=err_msg: self.status_var.set(f"Error: {m}"))
+            self._append_log(f"ERROR: {err_msg}")
         finally:
             self.root.after(
                 0,
-                lambda: (self.start_btn.configure(state="normal"), self.pause_btn.configure(state="disabled")),
+                lambda: (
+                    self.start_btn.configure(state="normal"),
+                    self.resume_btn.configure(state="normal"),
+                    self.pause_btn.configure(state="disabled"),
+                ),
             )
 
 
