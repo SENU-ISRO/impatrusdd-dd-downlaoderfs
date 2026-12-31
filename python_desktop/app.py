@@ -32,6 +32,53 @@ from encoder import build_ffmpeg_args, encode_lecture, export_chat_srt, find_ffm
 from impartus_client import DEFAULT_IMPARTUS_URL, ImpartusClient, validate_base_url
 
 CONFIG_PATH = Path.home() / ".imaprtusd_downloader" / "config.json"
+KEYRING_SERVICE = "imaprtusd-dd-downlaoder"
+
+try:
+    import keyring  # type: ignore[import-not-found]
+except Exception:
+    keyring = None
+
+
+def _vault_service(base_url: str) -> str:
+    return f"{KEYRING_SERVICE}:{base_url.rstrip('/')}"
+
+
+def load_saved_password(base_url: str, username: str) -> str:
+    """Load encrypted password from OS Credential Manager / Keychain if available."""
+    if not keyring or not username.strip():
+        return ""
+    try:
+        val = keyring.get_password(_vault_service(base_url), username.strip())
+        return str(val) if val else ""
+    except Exception:
+        return ""
+
+
+def save_login_password(base_url: str, username: str, password: str) -> tuple[bool, str]:
+    """Save password strictly in the OS encrypted keyring (never plaintext JSON)."""
+    if not username.strip() or not password:
+        return False, "Enter both Login ID and Password before saving."
+    if not keyring:
+        return (
+            False,
+            "Install the 'keyring' package (pip install keyring) to store passwords safely in your OS Credential Manager / Keychain.",
+        )
+    try:
+        keyring.set_password(_vault_service(base_url), username.strip(), password)
+        return True, "Saved securely in your OS Credential Manager / Keychain."
+    except Exception as exc:
+        return False, f"OS credential vault unavailable: {exc}"
+
+
+def delete_saved_password(base_url: str, username: str) -> bool:
+    if not keyring or not username.strip():
+        return False
+    try:
+        keyring.delete_password(_vault_service(base_url), username.strip())
+        return True
+    except Exception:
+        return False
 
 
 def load_user_config() -> Dict[str, Any]:
@@ -46,12 +93,13 @@ def load_user_config() -> Dict[str, Any]:
 
 
 def save_user_config(data: Dict[str, Any]) -> None:
-    """Persist safe non-secret preferences only (NEVER saves passwords or tokens)."""
+    """Persist safe non-secret preferences only (passwords live strictly in OS keyring)."""
     try:
         CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
         safe = {
             "base_url": str(data.get("base_url", DEFAULT_IMPARTUS_URL)),
-            "username": str(data.get("username", "")),
+            "username": str(data.get("username", "")) if data.get("remember_login") else "",
+            "remember_login": bool(data.get("remember_login", False)),
             "output_dir": str(data.get("output_dir", "")),
             "referer": str(data.get("referer", "")),
             "quality": int(data.get("quality", 1080)),
@@ -215,12 +263,22 @@ class DesktopApp:
         self.selected_lecture: Optional[Dict[str, Any]] = None
         self.selected_note: Optional[Dict[str, Any]] = None
 
-        # Account / Login state (password is NEVER persisted)
+        # Account / Login state (password saved ONLY in OS Keychain/Credential Manager when opted in)
+        remember_saved = bool(cfg.get("remember_login", False))
+        saved_user = str(cfg.get("username", "")) if remember_saved else ""
+        saved_pwd = load_saved_password(default_url, saved_user) if (remember_saved and saved_user) else ""
+
         self.base_url_var = tk.StringVar(value=default_url)
-        self.username_var = tk.StringVar(value=cfg.get("username", ""))
-        self.password_var = tk.StringVar()
+        self.username_var = tk.StringVar(value=saved_user)
+        self.password_var = tk.StringVar(value=saved_pwd)
+        self.remember_login_var = tk.BooleanVar(value=remember_saved)
         self.sso_token_var = tk.StringVar()
-        self.auth_status_var = tk.StringVar(value="Not signed in — enter your college ID/password or SSO token.")
+        initial_auth_msg = (
+            f"Saved login loaded for {saved_user} — click Sign In & Load Courses."
+            if (saved_user and saved_pwd)
+            else "Not signed in — enter your college ID/password or SSO token."
+        )
+        self.auth_status_var = tk.StringVar(value=initial_auth_msg)
 
         # Downloader state
         self.url_var = tk.StringVar()
@@ -276,7 +334,7 @@ class DesktopApp:
     # Tab 1: College Login, Subscribed Courses, Per-Lecture Video Cards
     # ------------------------------------------------------------------
     def _build_portal_tab(self, parent: ttk.Frame) -> None:
-        login_box = ttk.LabelFrame(parent, text="Impartus Login (password is kept in memory only, never saved)", padding=10)
+        login_box = ttk.LabelFrame(parent, text="Impartus Login (optional save uses OS Keychain / Credential Manager)", padding=10)
         login_box.pack(fill="x", pady=(0, 8))
         for col in (1, 3):
             login_box.columnconfigure(col, weight=1)
@@ -294,8 +352,18 @@ class DesktopApp:
         ttk.Label(login_box, text="Or SSO Token:").grid(row=1, column=2, sticky="w", padx=(0, 6), pady=3)
         ttk.Entry(login_box, textvariable=self.sso_token_var, show="*").grid(row=1, column=3, sticky="ew", pady=3)
 
+        save_row = ttk.Frame(login_box)
+        save_row.grid(row=2, column=0, columnspan=4, sticky="ew", pady=(4, 0))
+        ttk.Checkbutton(
+            save_row,
+            text="Save login ID & password securely (OS Credential Manager / Keychain)",
+            variable=self.remember_login_var,
+        ).pack(side="left")
+        ttk.Button(save_row, text="Save Login", command=self._save_login_clicked).pack(side="left", padx=(10, 4))
+        ttk.Button(save_row, text="Forget Saved Login", command=self._forget_saved_login).pack(side="left", padx=4)
+
         btn_row = ttk.Frame(login_box)
-        btn_row.grid(row=2, column=0, columnspan=4, sticky="ew", pady=(6, 0))
+        btn_row.grid(row=3, column=0, columnspan=4, sticky="ew", pady=(6, 0))
         self.login_btn = ttk.Button(btn_row, text="Sign In & Load Courses", command=self._login_with_password)
         self.login_btn.pack(side="left")
         self.token_btn = ttk.Button(btn_row, text="Use SSO Token", command=self._login_with_token)
@@ -472,12 +540,46 @@ class DesktopApp:
             {
                 "base_url": self.base_url_var.get().strip() or DEFAULT_IMPARTUS_URL,
                 "username": self.username_var.get().strip(),
+                "remember_login": bool(self.remember_login_var.get()),
                 "output_dir": self.dir_var.get().strip(),
                 "referer": self.referer_var.get().strip(),
                 "quality": int(self.quality_var.get()),
                 "format": self.format_var.get(),
             }
         )
+
+    def _save_login_clicked(self) -> None:
+        try:
+            base_url = validate_base_url(self.base_url_var.get())
+        except ValueError as exc:
+            messagebox.showwarning("Invalid Portal URL", str(exc))
+            return
+
+        user = self.username_var.get().strip()
+        pwd = self.password_var.get()
+        if not user or not pwd:
+            messagebox.showwarning("Missing Credentials", "Enter both your Login ID and Password to save.")
+            return
+
+        ok, msg = save_login_password(base_url, user, pwd)
+        if ok:
+            self.remember_login_var.set(True)
+            self._persist_safe_prefs()
+            self.auth_status_var.set(f"Login saved for {user} (encrypted in OS vault).")
+            messagebox.showinfo("Login Saved", f"Saved login ID '{user}' and encrypted password.\n\n{msg}")
+        else:
+            messagebox.showwarning("Could Not Save Password", msg)
+
+    def _forget_saved_login(self) -> None:
+        base_url = self.base_url_var.get().strip() or DEFAULT_IMPARTUS_URL
+        user = self.username_var.get().strip()
+        delete_saved_password(base_url, user)
+        self.remember_login_var.set(False)
+        self.username_var.set("")
+        self.password_var.set("")
+        self._persist_safe_prefs()
+        self.auth_status_var.set("Saved login removed.")
+        messagebox.showinfo("Login Forgotten", "Removed saved login ID and password from this device.")
 
     def _set_details_text(self, text: str) -> None:
         self.details_text.configure(state="normal")
@@ -615,10 +717,20 @@ class DesktopApp:
                 subjects = self.client.fetch_subjects()
 
                 def on_ok(p: Dict[str, Any] = profile, s: List[Dict[str, Any]] = subjects) -> None:
-                    self.password_var.set("")  # clear password immediately
+                    vault_note = ""
+                    if self.remember_login_var.get():
+                        ok, msg = save_login_password(base_url, user, pwd)
+                        if ok:
+                            vault_note = " · login saved"
+                        else:
+                            vault_note = " · vault unavailable"
+                            self._append_log(f"NOTE: {msg}")
+                    else:
+                        delete_saved_password(base_url, user)
+                        self.password_var.set("")  # clear password when not saving
                     if self.client.token:
                         self.token_var.set(self.client.token)
-                    self._set_auth_ui(True, f"Signed in as {p['display_name']} · {len(s)} course(s)")
+                    self._set_auth_ui(True, f"Signed in as {p['display_name']} · {len(s)} course(s){vault_note}")
                     self._populate_courses(s)
                     self._append_log(f"Signed in to {base_url} as {p['display_name']}; loaded {len(s)} courses.")
 
@@ -659,7 +771,8 @@ class DesktopApp:
 
     def _logout(self) -> None:
         self.client.logout()
-        self.password_var.set("")
+        if not self.remember_login_var.get():
+            self.password_var.set("")
         self.sso_token_var.set("")
         self.token_var.set("")
         self.subjects = []
@@ -673,7 +786,12 @@ class DesktopApp:
                 tree.delete(iid)
         self._clear_lecture_rows()
         self.course_header_var.set("Select a subscribed course on the left to view all lecture videos.")
-        self._set_auth_ui(False, "Signed out — session token and cookies cleared.")
+        msg = (
+            "Signed out — saved login kept ready (click Forget Saved Login to remove)."
+            if self.remember_login_var.get()
+            else "Signed out — session token and cookies cleared."
+        )
+        self._set_auth_ui(False, msg)
         self._set_details_text("Signed out. Sign in again to browse your subscribed courses and Backpack notes.")
 
     def _load_courses(self) -> None:

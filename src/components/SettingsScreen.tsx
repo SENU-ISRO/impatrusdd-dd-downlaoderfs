@@ -40,6 +40,9 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   const [subTab, setSubTab] = useState<SettingsTab>('prefs');
   const [manifestText, setManifestText] = useState<string>(SAMPLE_HLS_LAB_MANIFESTS.aesOmittedIv);
   const [durationMin, setDurationMin] = useState<number>(50);
+  const [sessionLoginId, setSessionLoginId] = useState<string>(settings.serverConfig.loginId ?? '');
+  const [sessionPassword, setSessionPassword] = useState<string>('');
+  const [rememberLoginId, setRememberLoginId] = useState<boolean>(settings.serverConfig.rememberLoginId ?? false);
 
   const parsed = useMemo(() => parseHlsManifest(manifestText), [manifestText]);
   const rewritePreview = useMemo(
@@ -262,6 +265,111 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 />
               </label>
             </div>
+
+            {/* Impartus Login Saving (uses Browser Password Manager; never writes plaintext password to localStorage) */}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const cleanedId = sessionLoginId.trim();
+                if (!cleanedId) {
+                  onToast('Enter your college Impartus login ID first', 'warning');
+                  return;
+                }
+                onUpdateSettings({
+                  ...settings,
+                  serverConfig: {
+                    ...settings.serverConfig,
+                    baseUrl: settings.serverConfig.baseUrl || 'https://a.impartus.com',
+                    loginId: rememberLoginId ? cleanedId : '',
+                    rememberLoginId,
+                  },
+                });
+                onToast(
+                  rememberLoginId
+                    ? 'Login ID saved. Confirm browser prompt to save password securely.'
+                    : 'Login applied for this session only.',
+                  'success'
+                );
+              }}
+              className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-3"
+            >
+              <div>
+                <h4 className="text-xs font-semibold text-slate-900 dark:text-white inline-flex items-center gap-1.5">
+                  <Lock className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                  <span>Save College Impartus Login (a.impartus.com)</span>
+                </h4>
+                <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                  Passwords are never saved in plaintext browser storage — use your browser&apos;s Password Manager here, or the OS Credential Manager / Keychain in the Python desktop app.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <label className="space-y-1">
+                  <span className="font-medium text-slate-700 dark:text-slate-300">Login ID / Email</span>
+                  <input
+                    type="text"
+                    name="username"
+                    autoComplete="username"
+                    value={sessionLoginId}
+                    onChange={(e) => setSessionLoginId(e.target.value)}
+                    placeholder="student@college.edu"
+                    className="w-full min-h-[40px] px-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100"
+                  />
+                </label>
+
+                <label className="space-y-1">
+                  <span className="font-medium text-slate-700 dark:text-slate-300">Password</span>
+                  <input
+                    type="password"
+                    name="password"
+                    autoComplete="current-password"
+                    value={sessionPassword}
+                    onChange={(e) => setSessionPassword(e.target.value)}
+                    placeholder="Saved by browser / OS vault"
+                    className="w-full min-h-[40px] px-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100"
+                  />
+                </label>
+              </div>
+
+              <label className="inline-flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={rememberLoginId}
+                  onChange={(e) => setRememberLoginId(e.target.checked)}
+                  className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                />
+                <span>Remember login ID &amp; prompt browser to save password</span>
+              </label>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="submit"
+                  className="min-h-[38px] px-4 rounded-xl bg-indigo-600 text-white text-xs font-medium hover:bg-indigo-700 transition-colors"
+                >
+                  Save Login
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSessionLoginId('');
+                    setSessionPassword('');
+                    setRememberLoginId(false);
+                    onUpdateSettings({
+                      ...settings,
+                      serverConfig: {
+                        ...settings.serverConfig,
+                        loginId: '',
+                        rememberLoginId: false,
+                      },
+                    });
+                    onToast('Saved login ID cleared', 'info');
+                  }}
+                  className="min-h-[38px] px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+                >
+                  Forget Saved Login
+                </button>
+              </div>
+            </form>
           </section>
 
           {/* Caption Overlay Defaults */}

@@ -123,6 +123,8 @@ export interface ServerConfig {
   userAgent: string;
   referer: string;
   authToken: string;
+  loginId?: string;
+  rememberLoginId?: boolean;
 }
 
 export interface AppSettings {

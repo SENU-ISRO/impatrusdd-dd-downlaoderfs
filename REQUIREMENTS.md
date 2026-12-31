@@ -36,6 +36,7 @@ For running or modifying `python_desktop/` on Windows, macOS, or Linux:
 Installed automatically by `setup_and_run.bat` (Windows) or `setup_and_run.sh` (macOS/Linux):
 - `requests>=2.31.0` — HTTP requests & resumable chunk downloads
 - `pycryptodome>=3.20.0` — AES-128 HLS segment decryption
+- `keyring>=25.0.0` — Encrypted OS Credential Manager / Keychain login saving (optional remember-me)
 - `pyinstaller>=6.6.0` — Optional, used only to package a standalone `.exe` binary
 
 Manual install command:
