@@ -6,6 +6,8 @@ Includes **both**:
 1. **Desktop Python App (`.exe` for Windows)** inside `python_desktop/` — resumable HLS downloads, AES-128 decryption (RFC 8216 IV derivation), and compact **1080p Full HD `.mp4`** compression.
 2. **Mobile-first Web PWA** at the repo root — Material 3 courses browser, dual-camera player, synced chat captions (`.srt`/`.vtt`), cross-semester search, resumable queue demo, and interactive `.m3u8` parser lab.
 
+> Full list of what to download and install: see **[`REQUIREMENTS.md`](REQUIREMENTS.md)** (and [`python_desktop/requirements.txt`](python_desktop/requirements.txt) for Python packages).
+
 ---
 
 ## Easiest Download & Setup (Windows — No Coding Needed)
