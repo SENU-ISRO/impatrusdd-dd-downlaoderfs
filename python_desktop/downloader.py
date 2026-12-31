@@ -22,6 +22,32 @@ def safe_slug(text: str, max_len: int = 64) -> str:
     return (cleaned or "lecture")[:max_len]
 
 
+def build_lecture_paths(
+    base_dir: Path,
+    course_label: str,
+    faculty_name: str,
+    lecture_seq: object,
+    lecture_title: str,
+    quality: int = 1080,
+    output_format: str = "mp4-hevc",
+) -> tuple[Path, Path]:
+    """
+    Build structured offline folder & video path:
+      base_dir / <Course> / <Faculty Name> / Lecture_<NN>_<Title> / Lecture_<NN>_<Title>_<quality>p.<ext>
+    """
+    ext = "mkv" if output_format == "mkv-copy" else "mp4"
+    course_dir = safe_slug(course_label, max_len=60)
+    faculty_dir = safe_slug(faculty_name or "Faculty", max_len=50)
+    try:
+        seq_str = f"{int(str(lecture_seq)):02d}"
+    except (TypeError, ValueError):
+        seq_str = safe_slug(str(lecture_seq), max_len=8)
+    lec_folder = safe_slug(f"Lecture_{seq_str}_{lecture_title}", max_len=72)
+    lecture_dir = base_dir / course_dir / faculty_dir / lec_folder
+    video_file = lecture_dir / f"{lec_folder}_{quality}p.{ext}"
+    return lecture_dir, video_file
+
+
 def _load_checkpoint(cp_path: Path) -> Dict:
     if cp_path.exists():
         try:

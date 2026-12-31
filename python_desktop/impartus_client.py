@@ -353,6 +353,42 @@ class ImpartusClient:
             professor = str(item.get("professorName") or item.get("facultyName") or "—")
             description = str(item.get("description") or item.get("summary") or "").strip()
 
+            # Determine whether this lecture video is downloadable
+            status_text = str(item.get("status") or item.get("recordingStatus") or "").strip().lower()
+            explicit_dl = item.get("isDownloadable")
+            if explicit_dl is None:
+                explicit_dl = item.get("downloadable")
+            if explicit_dl is None:
+                explicit_dl = item.get("canDownload")
+
+            has_video_flag = item.get("hasVideo")
+            is_live = bool(item.get("isLive"))
+            downloadable = True
+            download_reason = "Downloadable"
+
+            if not ttid:
+                downloadable = False
+                download_reason = "No video ID (ttid)"
+            elif explicit_dl is False:
+                downloadable = False
+                download_reason = "Restricted by portal"
+            elif has_video_flag is False:
+                downloadable = False
+                download_reason = "Video not uploaded"
+            elif is_live:
+                downloadable = False
+                download_reason = "Live stream in progress"
+            elif status_text in ("upcoming", "scheduled", "processing", "unavailable", "deleted", "pending"):
+                downloadable = False
+                download_reason = status_text.capitalize()
+            elif duration_raw is not None:
+                try:
+                    if float(duration_raw) <= 0:
+                        downloadable = False
+                        download_reason = "Empty duration (0s)"
+                except (TypeError, ValueError):
+                    pass
+
             lectures.append(
                 {
                     "ttid": ttid,
@@ -366,6 +402,8 @@ class ImpartusClient:
                     "chat_count": chat_count,
                     "professor": professor,
                     "description": description,
+                    "downloadable": downloadable,
+                    "download_reason": download_reason,
                     "raw": item,
                 }
             )

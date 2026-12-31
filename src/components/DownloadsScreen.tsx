@@ -12,6 +12,7 @@ import {
   ListPlus,
   X,
   Terminal,
+  FolderOpen,
 } from 'lucide-react';
 import { DownloadJob } from '../types';
 import { getLectureById } from '../data/mockCourses';
@@ -22,6 +23,7 @@ import {
   buildFfmpegCommand,
   buildLocalManifestRewrite,
   buildMp4DownloadScript,
+  buildStructuredLecturePath,
   slugifyLecture,
 } from '../utils/ffmpegCommand';
 import { Modal } from './Modal';
@@ -339,6 +341,19 @@ export const DownloadsScreen: React.FC<DownloadsScreenProps> = ({
               const savedPct =
                 job.rawSizeMb && savedMb > 0 ? Math.round((savedMb / job.rawSizeMb) * 100) : 0;
 
+              const foundMeta = getLectureById(job.lectureId);
+              const folderInfo = foundMeta
+                ? buildStructuredLecturePath({
+                    courseCode: foundMeta.course.code,
+                    courseTitle: foundMeta.course.title,
+                    facultyName: foundMeta.course.instructor,
+                    lectureNumber: foundMeta.lecture.number,
+                    lectureTitle: foundMeta.lecture.title,
+                    quality: job.quality,
+                    outputFormat: job.outputFormat ?? 'mp4-hevc',
+                  })
+                : null;
+
               return (
                 <div
                   key={job.id}
@@ -353,6 +368,16 @@ export const DownloadsScreen: React.FC<DownloadsScreenProps> = ({
                       <h4 className="text-sm sm:text-[15px] font-semibold text-slate-900 dark:text-white leading-snug">
                         {job.lectureTitle}
                       </h4>
+                      {foundMeta && (
+                        <div className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                          Faculty: <span className="font-medium text-slate-700 dark:text-slate-300">{foundMeta.course.instructor}</span>
+                        </div>
+                      )}
+                      {folderInfo && (
+                        <div className="mt-1 text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate">
+                          {folderInfo.fullPath}
+                        </div>
+                      )}
                     </div>
                     <CheckCircle2 className="w-5 h-5 text-teal-600 dark:text-teal-400 shrink-0" />
                   </div>
@@ -366,6 +391,16 @@ export const DownloadsScreen: React.FC<DownloadsScreenProps> = ({
                       <Play className="w-3.5 h-3.5 fill-current" />
                       <span>Play Offline</span>
                     </button>
+                    {folderInfo && (
+                      <button
+                        type="button"
+                        onClick={() => copyText(folderInfo.fullPath, 'Lecture folder path')}
+                        className="min-h-[40px] px-3 rounded-xl border border-teal-200 dark:border-teal-800 bg-teal-50/70 dark:bg-teal-950/40 text-xs font-medium text-teal-800 dark:text-teal-300 inline-flex items-center gap-1.5 hover:bg-teal-100 dark:hover:bg-teal-900/50 transition-colors"
+                      >
+                        <FolderOpen className="w-3.5 h-3.5" />
+                        <span>Show Folder</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => handleCopyFfmpeg(job)}

@@ -232,6 +232,47 @@ export function slugifyLecture(courseCode: string, title: string): string {
     .slice(0, 48);
 }
 
+function safePathSegment(input: string, maxLen = 48): string {
+  return (
+    input
+      .trim()
+      .replace(/[^A-Za-z0-9._-]+/g, '_')
+      .replace(/^[_.-]+|[_.-]+$/g, '')
+      .slice(0, maxLen) || 'item'
+  );
+}
+
+/**
+ * Structured offline folder hierarchy:
+ * Course / Faculty Name / Lecture NN - Title / Lecture_NN_Title_<quality>.<ext>
+ */
+export function buildStructuredLecturePath(opts: {
+  courseCode: string;
+  courseTitle: string;
+  facultyName: string;
+  lectureNumber: number;
+  lectureTitle: string;
+  quality: QualityTier;
+  outputFormat?: OutputFormat;
+}) {
+  const format: OutputFormat = opts.outputFormat ?? 'mp4-hevc';
+  const ext = OUTPUT_FORMAT_PROFILES[format].container;
+  const courseDir = safePathSegment(`${opts.courseCode}_${opts.courseTitle}`, 48);
+  const facultyDir = safePathSegment(opts.facultyName, 40);
+  const numStr = String(opts.lectureNumber).padStart(2, '0');
+  const lectureDir = safePathSegment(`Lecture_${numStr}_${opts.lectureTitle}`, 56);
+  const fileName = `${lectureDir}_${opts.quality}.${ext}`;
+  const folderPath = `${courseDir}/${facultyDir}/${lectureDir}`;
+  return {
+    courseDir,
+    facultyDir,
+    lectureDir,
+    fileName,
+    folderPath,
+    fullPath: `${folderPath}/${fileName}`,
+  };
+}
+
 /**
  * Estimates stream-copy vs full H.264/HEVC compact MP4 re-encode effort for the Project Viva chart.
  */

@@ -388,7 +388,10 @@ export default function App() {
             progressMap={progressMap}
             onPlayLecture={(id) => handlePlayLecture(id)}
             onConfigureDownload={(course, lecture) => setPickerTarget({ course, lecture })}
+            onPauseJob={handlePauseJob}
+            onResumeJob={handleResumeJob}
             onOpenDownloads={() => setActiveTab('downloads')}
+            onToast={pushToast}
           />
         );
       case 'player':
