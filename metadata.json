@@ -1,0 +1,6 @@
+{
+  "name": "imaprtusd dd downlaoder",
+  "description": "Offline-first Progressive Web App lecture downloader and dual-camera viewer with resumable HLS segment queueing, synced classroom chat captions, slide decks, and an RFC 8216 HLS parser lab.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
