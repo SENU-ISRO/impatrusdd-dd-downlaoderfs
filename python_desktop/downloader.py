@@ -71,6 +71,7 @@ def download_hls_resumable(
     timeout_sec: int = 25,
     on_progress: Optional[ProgressCallback] = None,
     should_cancel: Optional[Callable[[], bool]] = None,
+    session: Optional[requests.Session] = None,
 ) -> Path:
     """
     Download an HLS stream segment-by-segment into work_dir/segments,
@@ -83,12 +84,11 @@ def download_hls_resumable(
     seg_dir.mkdir(parents=True, exist_ok=True)
     cp_path = work_dir / "checkpoint.json"
 
-    session = requests.Session()
-    if headers:
-        session.headers.update(headers)
+    http = session if session is not None else requests.Session()
+    req_headers = dict(headers) if headers else None
 
     # Fetch playlist (resolve master -> target_height variant if needed)
-    resp = session.get(playlist_url, timeout=timeout_sec)
+    resp = http.get(playlist_url, headers=req_headers, timeout=timeout_sec)
     resp.raise_for_status()
     parsed = parse_m3u8(resp.text, base_url=playlist_url)
 
@@ -100,7 +100,7 @@ def download_hls_resumable(
         media_url = chosen.uri
         if on_progress:
             on_progress(0, 1, f"Selected variant {chosen.resolution} ({chosen.bandwidth // 1000} kbps)")
-        media_resp = session.get(media_url, timeout=timeout_sec)
+        media_resp = http.get(media_url, headers=req_headers, timeout=timeout_sec)
         media_resp.raise_for_status()
         parsed = parse_m3u8(media_resp.text, base_url=media_url)
 
@@ -116,7 +116,7 @@ def download_hls_resumable(
         if key_cache.exists() and key_cache.stat().st_size == 16:
             key_bytes = key_cache.read_bytes()
         else:
-            key_resp = session.get(parsed.key.uri, timeout=timeout_sec)
+            key_resp = http.get(parsed.key.uri, headers=req_headers, timeout=timeout_sec)
             key_resp.raise_for_status()
             key_bytes = key_resp.content
             key_cache.write_bytes(key_bytes)
@@ -160,7 +160,7 @@ def download_hls_resumable(
                 on_progress(len(completed), total, f"Skipped cached segment {seg.index + 1}/{total}")
             continue
 
-        _download_single_segment(session, seg, seg_path, key_bytes, parsed.key, retries, timeout_sec)
+        _download_single_segment(http, seg, seg_path, key_bytes, parsed.key, retries, timeout_sec, req_headers)
         completed.add(seg.index)
         _save_checkpoint(
             cp_path,
@@ -191,12 +191,13 @@ def _download_single_segment(
     key_meta: Optional[HlsKey],
     retries: int,
     timeout_sec: int,
+    headers: Optional[Dict[str, str]] = None,
 ) -> None:
     tmp_path = out_path.with_suffix(".ts.part")
     last_err: Optional[Exception] = None
     for attempt in range(1, retries + 1):
         try:
-            resp = session.get(seg.uri, timeout=timeout_sec)
+            resp = session.get(seg.uri, headers=headers, timeout=timeout_sec)
             resp.raise_for_status()
             data = resp.content
             if not data:

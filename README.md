@@ -16,7 +16,7 @@ Includes **both**:
 2. Download **`imaprtusd-dd-downlaoder-windows.zip`** and extract it.
 3. If you do not have FFmpeg installed yet, double-click **`setup_ffmpeg.bat`** once (runs `winget install Gyan.FFmpeg`).
 4. Double-click **`imaprtusd-dd-downlaoder.exe`** to open the desktop app.
-5. Paste an authorized lecture `.m3u8` link, leave quality on **`1080`** and format on **`mp4-hevc`**, and click **Download / Resume**.
+5. On the **College Login & Courses** tab, sign in to **`https://a.impartus.com`** with your college ID/password (or paste an SSO token) to browse subscribed courses, lecture videos, full details, chat captions (`.srt`), and **Backpack notes/slides**—or switch to **Downloader & Resume** to paste any `.m3u8` link directly (`1080` + `mp4-hevc` default).
 
 *(If a download stops midway due to Wi-Fi drop, close and reopen the app and click **Resume Existing Folder**—it checks `checkpoint.json` and completed `.ts` chunks so you never re-download finished segments.)*
 

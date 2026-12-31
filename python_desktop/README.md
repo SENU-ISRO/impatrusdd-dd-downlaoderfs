@@ -4,7 +4,10 @@ An open-source, EXE-ready Python desktop downloader inspired by [`paljsingh/impa
 
 ## Features
 
-- **Desktop GUI & CLI:** Double-click `imaprtusd-dd-downlaoder.exe` for the Tkinter desktop window, or pass `--url` for headless CLI downloads.
+- **College Portal Login (`https://a.impartus.com`):** Sign in directly with your college login ID/email and password (or paste an SSO Bearer token if your college uses Google/Microsoft login). Passwords and tokens are kept **only in memory** and never saved to disk.
+- **Subscribed Courses, Lectures & Details:** Browse all enrolled courses, professors, semesters, lecture videos, dates, durations, view counts, slide flags, and descriptions.
+- **Backpack Notes & Chat Captions:** View and download individual or all course Backpack PDFs/slides safely, and export timestamped classroom chat logs as `.srt` subtitle files.
+- **Desktop GUI & CLI:** Double-click `imaprtusd-dd-downlaoder.exe` for the tabbed Tkinter desktop window, or use CLI flags for course listing, Backpack downloading, or direct HLS downloads.
 - **Resumable Segment Tracing:** Saves every completed `.ts` segment inside `<work_dir>/segments/` and logs progress in `checkpoint.json`. If Wi-Fi drops, re-running skips completed segments and resumes straight from the next missing chunk.
 - **AES-128 + RFC 8216 Default IV:** Handles explicit `IV=` and automatically derives the 16-byte big-endian IV from `EXT-X-MEDIA-SEQUENCE` when omitted.
 - **1080p HD, Low File Size (`.mp4`):**
@@ -21,7 +24,19 @@ pip install -r requirements.txt
 python app.py
 ```
 
-CLI example (resumes automatically if interrupted):
+List subscribed courses from `a.impartus.com` (prompts securely for password):
+
+```bash
+python app.py --impartus-url "https://a.impartus.com" --username "you@college.edu" --list-courses
+```
+
+Inspect a course's lectures & download all Backpack notes:
+
+```bash
+python app.py --username "you@college.edu" --course-id EE301 --download-backpack
+```
+
+Direct HLS CLI example (resumes automatically if interrupted):
 
 ```bash
 python app.py \
@@ -30,7 +45,7 @@ python app.py \
   --quality 1080 \
   --format mp4-hevc \
   --work-dir "./downloads/ee301_laplace" \
-  --referer "https://your-campus-server/" \
+  --referer "https://a.impartus.com/" \
   --token "YOUR_SESSION_TOKEN"
 ```
 
